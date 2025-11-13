@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <title>Biblioteca de Ejercicios</title>
+  <?!= include('Stylesheet.html'); ?>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Biblioteca de Ejercicios de AutoCAD</h1>
+      <p>Ingresa el número del ejercicio que deseas descargar.</p>
+    </header>
+
+    <main>
+      <form id="searchForm" class="form-inline">
+        <input type="number" id="exerciseNumber" placeholder="Ej: 14" required>
+        <button type="submit">Buscar</button>
+      </form>
+
+      <div id="result" class="result-container">
+        <!-- El resultado de la búsqueda aparecerá aquí -->
+      </div>
+      
+      <div id="loader" class="loader" style="display: none;"></div>
+    </main>
+
+    <footer>
+      <p>Plataforma de distribución de archivos.</p>
+    </footer>
+  </div>
+
+  <script>
+    document.getElementById("searchForm").addEventListener("submit", function(event) {
+      event.preventDefault();
+      
+      const exerciseNumber = document.getElementById("exerciseNumber").value;
+      const resultDiv = document.getElementById("result");
+      const loader = document.getElementById("loader");
+
+      resultDiv.innerHTML = "";
+      loader.style.display = "block"; // Mostrar loader
+
+      google.script.run
+        .withSuccessHandler(function(exercise) {
+          loader.style.display = "none"; // Ocultar loader
+          if (exercise) {
+            resultDiv.innerHTML = `
+              <div class="result-success">
+                <p><strong>¡Ejercicio encontrado!</strong></p>
+                <a href="${exercise.url}" target="_blank" rel="noopener noreferrer" class="button-download">
+                  Descargar ${exercise.nombre}
+                </a>
+              </div>
+            `;
+          } else {
+            resultDiv.innerHTML = `
+              <div class="result-error">
+                <p><strong>Ejercicio no encontrado.</strong> Por favor, verifica el número e inténtalo de nuevo.</p>
+              </div>
+            `;
+          }
+        })
+        .withFailureHandler(function(error) {
+          loader.style.display = "none"; // Ocultar loader
+          resultDiv.innerHTML = `
+            <div class="result-error">
+              <p><strong>Error:</strong> ${error.message}</p>
+            </div>
+          `;
+        })
+        .findExerciseByNumber(exerciseNumber);
+    });
+  </script>
+</body>
+</html>

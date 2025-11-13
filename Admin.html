@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <title>Panel de Administración</title>
+  <?!= include('Stylesheet.html'); ?>
+</head>
+<body>
+  <div class="container">
+    <header class="admin-header">
+      <h1>Panel de Administración</h1>
+      <button id="logoutButton" class="button-outline">Cerrar Sesión</button>
+    </header>
+
+    <main>
+      <!-- Sección para subir nuevos archivos -->
+      <section class="card">
+        <h2>Subir Nuevo Ejercicio</h2>
+        <form id="uploadForm" class="form-stacked">
+          <label for="numeroEjercicio">Número de Ejercicio</label>
+          <input type="number" id="numeroEjercicio" placeholder="Ej: 30" required>
+          
+          <label for="fileInput">Archivo (.dwg, .dxf)</label>
+          <input type="file" id="fileInput" accept=".dwg, .dxf" required>
+          
+          <button type="submit">Subir Ejercicio</button>
+        </form>
+        <div id="uploadStatus" class="result-container"></div>
+        <div id="uploadLoader" class="loader" style="display: none;"></div>
+      </section>
+
+      <!-- Sección para listar y eliminar ejercicios -->
+      <section class="card">
+        <h2>Ejercicios Existentes</h2>
+        <div id="listLoader" class="loader"></div>
+        <table id="exerciseTable">
+          <thead>
+            <tr>
+              <th>Número</th>
+              <th>Nombre de Archivo</th>
+              <th>Fecha de Subida</th>
+              <th>Acción</th>
+            </tr>
+          </thead>
+          <tbody id="exerciseList">
+            <!-- Los ejercicios se cargarán aquí dinámicamente -->
+          </tbody>
+        </table>
+        <p id="no-exercises" style="display: none;">No hay ejercicios para mostrar.</p>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    // --- MANEJO DE EVENTOS ---
+    
+    // Cargar la lista de ejercicios cuando la página esté lista
+    document.addEventListener("DOMContentLoaded", loadExercises);
+    
+    // Manejar el envío del formulario de subida
+    document.getElementById("uploadForm").addEventListener("submit", handleUpload);
+
+    // Manejar el botón de cerrar sesión
+    document.getElementById("logoutButton").addEventListener("click", handleLogout);
+
+    // --- LÓGICA PRINCIPAL ---
+
+    /**
+     * Procesa el formulario de subida de archivos.
+     */
+    function handleUpload(event) {
+      event.preventDefault();
+      const file = document.getElementById('fileInput').files[0];
+      const numero = document.getElementById('numeroEjercicio').value;
+      
+      if (!file || !numero) {
+        showStatus("Por favor, completa todos los campos.", false);
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        const fileData = e.target.result.split(',')[1]; // Obtener solo la data Base64
+        const fileInfo = {
+          numeroEjercicio: numero,
+          fileName: file.name,
+          fileType: file.type,
+          fileData: fileData
+        };
+        
+        showLoader('uploadLoader', true);
+        showStatus(""); // Limpiar estado anterior
+
+        // Usamos el nombre de la función global doPost, que Apps Script mapea correctamente.
+        google.script.run
+          .withSuccessHandler(response => {
+            showLoader('uploadLoader', false);
+            // La respuesta de doPost es un JSON string, hay que parsearlo.
+            const result = JSON.parse(response);
+            showStatus(result.message, result.success);
+            if (result.success) {
+              document.getElementById("uploadForm").reset();
+              loadExercises(); // Recargar la lista
+            }
+          })
+          .withFailureHandler(error => {
+            showLoader('uploadLoader', false);
+            showStatus(`Error al subir: ${error.message}`, false);
+          })
+          .doPost({parameter: fileInfo}); // Enviamos el objeto como si fuera el 'e' de doPost
+      };
+      reader.readAsDataURL(file);
+    }
+
+    /**
+     * Obtiene y muestra la lista de ejercicios.
+     */
+    function loadExercises() {
+      showLoader('listLoader', true);
+      document.getElementById('no-exercises').style.display = 'none';
+      google.script.run
+        .withSuccessHandler(exercises => {
+          const tbody = document.getElementById('exerciseList');
+          tbody.innerHTML = ""; // Limpiar la tabla
+          if (exercises && exercises.length > 0) {
+            exercises.forEach(ex => {
+              const row = `<tr>
+                <td>${ex.numero}</td>
+                <td>${ex.nombre}</td>
+                <td>${ex.fecha}</td>
+                <td><button class="button-danger" onclick="confirmDelete('${ex.numero}')">Eliminar</button></td>
+              </tr>`;
+              tbody.innerHTML += row;
+            });
+             document.getElementById('exerciseTable').style.display = '';
+          } else {
+            document.getElementById('no-exercises').style.display = 'block';
+            document.getElementById('exerciseTable').style.display = 'none';
+          }
+          showLoader('listLoader', false);
+        })
+        .withFailureHandler(error => {
+          showLoader('listLoader', false);
+          showStatus(`Error al cargar la lista: ${error.message}`, false);
+        })
+        .getExercises();
+    }
+
+    /**
+     * Pide confirmación antes de eliminar un ejercicio.
+     */
+    function confirmDelete(numero) {
+      if (confirm(`¿Estás seguro de que quieres eliminar el ejercicio número ${numero}? Esta acción no se puede deshacer.`)) {
+        showLoader('listLoader', true);
+        google.script.run
+          .withSuccessHandler(response => {
+            showStatus(response.message, response.success);
+            loadExercises(); // Recargar la lista
+          })
+          .withFailureHandler(error => {
+            showLoader('listLoader', false);
+            showStatus(`Error al eliminar: ${error.message}`, false);
+          })
+          .deleteExercise(numero);
+      }
+    }
+    
+    /**
+     * Cierra la sesión del administrador.
+     */
+    function handleLogout() {
+        showLoader('uploadLoader', true);
+        google.script.run
+            .withSuccessHandler(response => {
+                if(response.success) {
+                    // Redirigir a la página principal
+                    window.top.location.href = "<?!= ScriptApp.getService().getUrl(); ?>";
+                }
+            })
+            .logout();
+    }
+
+    // --- FUNCIONES DE UTILIDAD ---
+
+    function showStatus(message, isSuccess = true) {
+      const statusDiv = document.getElementById('uploadStatus');
+      statusDiv.textContent = message;
+      statusDiv.className = isSuccess ? 'result-container result-success' : 'result-container result-error';
+      statusDiv.style.display = message ? 'block' : 'none';
+    }
+
+    function showLoader(loaderId, show) {
+      document.getElementById(loaderId).style.display = show ? 'block' : 'none';
+    }
+  </script>
+</body>
+</html>
